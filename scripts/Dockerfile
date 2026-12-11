@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1.7
 # Oneshot image for `migrate` and `seed` jobs in docker-compose.
-FROM node:22-alpine
+FROM node:25-alpine
 RUN corepack enable && corepack prepare pnpm@10.0.0 --activate
 WORKDIR /app
 
