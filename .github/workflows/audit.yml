@@ -1,0 +1,98 @@
+name: Dependency audit
+
+on:
+  pull_request:
+  push:
+    branches: [main, polyrepo]
+  schedule:
+    - cron: "0 7 * * 1" # Mondays 07:00 UTC, so new advisories surface without a push
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Report-only for now: the lockfile already carries known advisories, so a hard
+# gate would turn every PR red. Once the backlog is cleared, set BLOCKING to
+# "true" to fail the job on any advisory at or above AUDIT_LEVEL.
+env:
+  BLOCKING: "false"
+  AUDIT_LEVEL: high
+
+jobs:
+  npm:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: pnpm audit
+        id: audit
+        continue-on-error: true
+        run: |
+          set -o pipefail
+          pnpm audit --audit-level="$AUDIT_LEVEL" | tee pnpm-audit.txt
+      - name: Save JSON report
+        if: ${{ !cancelled() }}
+        run: pnpm audit --json > pnpm-audit.json || true
+      - name: Publish summary
+        if: ${{ !cancelled() }}
+        run: |
+          {
+            echo "## pnpm audit"
+            echo '```'
+            tail -n 3 pnpm-audit.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: pnpm-audit
+          path: |
+            pnpm-audit.txt
+            pnpm-audit.json
+          retention-days: 30
+      - name: Enforce
+        if: ${{ env.BLOCKING == 'true' && steps.audit.outcome == 'failure' }}
+        run: exit 1
+
+  python:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: services/usage-aggregator
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install pip-audit
+      - name: pip-audit
+        id: audit
+        continue-on-error: true
+        run: |
+          set -o pipefail
+          pip-audit . | tee pip-audit.txt
+      - name: Publish summary
+        if: ${{ !cancelled() }}
+        run: |
+          {
+            echo "## pip-audit (usage-aggregator)"
+            echo '```'
+            cat pip-audit.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: pip-audit
+          path: services/usage-aggregator/pip-audit.txt
+          retention-days: 30
+      - name: Enforce
+        if: ${{ env.BLOCKING == 'true' && steps.audit.outcome == 'failure' }}
+        run: exit 1
