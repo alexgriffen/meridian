@@ -44,7 +44,7 @@ jobs:
       - name: Publish results to the run summary
         if: ${{ !cancelled() }}
         run: node services/web/tests/junit-summary.mjs services/web/test-results/junit.xml >> "$GITHUB_STEP_SUMMARY"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: ${{ !cancelled() }}
         with:
           name: playwright-report
